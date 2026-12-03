@@ -47,5 +47,19 @@ jobs:
           await request('/api/rooms/'+room.code+'/buzz','POST',{},join.student);
           const game=await request('/api/rooms/'+room.code,'GET',undefined,room.host);
           if(game.buzzWinner?.name!=='Automated Test Student')throw Error('Team buzzer did not register');
-          console.log('PASS: health, room creation, phone check-in, quiz vote, reveal, next question and Jeopardy buzzer');
+          await request('/api/rooms/'+room.code+'/control','POST',{command:'quiz-start',set:'B'},room.host);
+          await request('/api/rooms/'+room.code+'/quiz-vote','POST',{set:'B',index:0,choice:2},join.student);
+          const beforeReset=await request('/api/rooms/'+room.code,'GET',undefined,room.host);
+          if(beforeReset.quiz.submitted!==1)throw Error('Reset setup vote not recorded');
+          await request('/api/rooms/'+room.code+'/control','POST',{command:'quiz-reset'},room.host);
+          const reset=await request('/api/rooms/'+room.code,'GET',undefined,join.student);
+          if(reset.quiz.index!==0||reset.quiz.submitted!==0||reset.quiz.points!==0||reset.joined!==1)throw Error('Quiz reset failed or disconnected student');
+          await request('/api/rooms/'+room.code+'/control','POST',{command:'finish'},room.host);
+          const closed=await request('/api/rooms/'+room.code,'GET',undefined,join.student);
+          if(!closed.ended)throw Error('Session did not close');
+          const rejected=await fetch(root+'/api/rooms/'+room.code+'/join',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({name:'Late Participant'})});
+          if(rejected.status!==409)throw Error('Closed session accepted new student: '+rejected.status);
+          const room2=await request('/api/rooms','POST',{});
+          if(room2.code===room.code)throw Error('New room reused previous code');
+          console.log('PASS: health, QR, join, live voting, reveal, Jeopardy, quiz reset, session closure and new room');
           NODE
