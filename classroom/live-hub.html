@@ -5,6 +5,7 @@ const $=id=>document.getElementById(id);
 const escapeText=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const params=new URLSearchParams(location.search);
 let room=(params.get('host')||params.get('room')||'').toUpperCase();
+if(room==='1')room='';
 let role=params.has('host')?'host':'student';
 let credential=/^[A-F0-9]{8}$/.test(room)?sessionStorage.getItem('ccoc-live-'+role+'-'+room)||'':'';
 let state=null,chosen=null,reason='',busy=false,signature='';
@@ -68,9 +69,10 @@ function render(s){
 }
 async function act(path,value){if(busy)return;busy=true;try{const result=await api(path,value);chosen=null;render(result);signature=JSON.stringify(result);notify('')}catch(e){notify(e.message)}finally{busy=false}}
 async function refresh(){if(!room||!credential||busy)return;try{const s=await api('/'+room),sig=JSON.stringify(s);if(sig!==signature){const previous=state?.quiz?.index;const next=s.quiz?.index;if(previous!==next)chosen=null;signature=sig;render(s)}notify('')}catch(e){notify(e.message)}}
-function begin(){if(credential&&room){refresh();setInterval(refresh,1400);return}
+function pendingHostRoom(){const url=new URL(location.href);url.searchParams.delete('host');url.searchParams.set('room',room);$('content').innerHTML='<div class="card"><div class="eyebrow">YOUR INSTRUCTOR ROOM IS CREATED</div><div class="code">'+escapeText(room)+'</div><p><a href="'+escapeText(url.href)+'" target="_blank" rel="noopener">'+escapeText(url.href)+'</a></p><div class="qr-panel" style="max-width:260px"><img alt="Scan to join CCOC classroom" width="230" height="230" src="'+API+'/api/rooms/'+escapeText(room)+'/qr"></div><p>Connecting the instructor dashboard. Students can already use the link or room code.</p></div>';}
+function begin(){if(credential&&room){if(role==='host')pendingHostRoom();refresh();setInterval(refresh,1400);return}
  $('content').innerHTML=rootScreen();
- $('create')?.addEventListener('click',async()=>{try{const r=await api('',{});room=r.code;role='host';credential=r.host;sessionStorage.setItem('ccoc-live-host-'+room,credential);const u=new URL(location.href);u.searchParams.set('host',room);history.replaceState(null,'',u);begin()}catch(e){notify(e.message)}});
+ $('create')?.addEventListener('click',async e=>{const button=e.currentTarget;button.disabled=true;button.textContent='Creating classroom…';notify('');try{const r=await api('',{});if(!/^[A-F0-9]{8}$/.test(r.code)||!r.host)throw Error('Room service did not return a valid join code');room=r.code;role='host';credential=r.host;sessionStorage.setItem('ccoc-live-host-'+room,credential);const u=new URL(location.href);u.searchParams.set('host',room);history.replaceState(null,'',u);begin()}catch(err){button.disabled=false;button.textContent='Try creating room again';notify('Unable to create room: '+err.message)}});
  $('join')?.addEventListener('submit',async e=>{e.preventDefault();const f=new FormData(e.target);room=String(f.get('room')).toUpperCase();const team=f.get('team');try{const r=await api('/'+room+'/join',{name:String(f.get('name')),team:team===''?null:Number(team)});role='student';credential=r.student;sessionStorage.setItem('ccoc-live-student-'+room,credential);const u=new URL(location.href);u.searchParams.delete('host');u.searchParams.set('room',room);history.replaceState(null,'',u);begin()}catch(err){notify(err.message)}});
 }
 begin();
