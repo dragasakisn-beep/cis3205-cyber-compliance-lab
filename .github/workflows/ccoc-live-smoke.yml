@@ -1,0 +1,47 @@
+name: CCOC live classroom smoke test
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - "classroom/live-hub.html"
+      - "classroom/live-service/**"
+      - ".github/workflows/ccoc-live-smoke.yml"
+jobs:
+  live-check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - name: Verify live classroom joining, quiz and Jeopardy
+        env:
+          SERVICE: https://cis2253-incident-room.onrender.com/ccoc
+        run: |
+          node --input-type=module <<'NODE'
+          const root = process.env.SERVICE;
+          const request=async(path,method='GET',payload,token)=>{
+            const response=await fetch(root+path,{method,headers:{...(token?{Authorization:'Bearer '+token}:{}),...(payload?{'Content-Type':'application/json'}:{})},body:payload?JSON.stringify(payload):undefined,signal:AbortSignal.timeout(20000)});
+            const json=await response.json();if(!response.ok)throw Error(path+': '+response.status+' '+JSON.stringify(json));return json
+          };
+          for(let i=0;i<5;i++){try{const h=await request('/health');if(h.ok)break;throw Error('unhealthy')}catch(e){if(i===4)throw e;await new Promise(r=>setTimeout(r,5000))}}
+          const room=await request('/api/rooms','POST',{});
+          const join=await request('/api/rooms/'+room.code+'/join','POST',{name:'Automated Test Student',team:0});
+          if(join.state.joined!==1)throw Error('Check-in count mismatch');
+          await request('/api/rooms/'+room.code+'/control','POST',{command:'quiz-start',set:'A'},room.host);
+          const open=await request('/api/rooms/'+room.code,'GET',undefined,join.student);
+          if(open.mode!=='quiz'||open.quiz?.options?.length!==4)throw Error('Quiz did not open');
+          await request('/api/rooms/'+room.code+'/quiz-vote','POST',{set:'A',index:0,choice:0},join.student);
+          const voted=await request('/api/rooms/'+room.code,'GET',undefined,room.host);
+          if(voted.quiz.submitted!==1)throw Error('Vote was not recorded');
+          await request('/api/rooms/'+room.code+'/control','POST',{command:'quiz-reveal'},room.host);
+          const result=await request('/api/rooms/'+room.code,'GET',undefined,join.student);
+          if(!Array.isArray(result.quiz.tally)||result.quiz.tally.reduce((a,b)=>a+b,0)!==1||result.quiz.correct===null)throw Error('Reveal did not synchronize');
+          await request('/api/rooms/'+room.code+'/control','POST',{command:'quiz-next'},room.host);
+          const next=await request('/api/rooms/'+room.code,'GET',undefined,join.student);
+          if(next.quiz.index!==1)throw Error('Instructor advance did not synchronize');
+          await request('/api/rooms/'+room.code+'/control','POST',{command:'jeopardy'},room.host);
+          await request('/api/rooms/'+room.code+'/control','POST',{command:'question',question:'0-0'},room.host);
+          await request('/api/rooms/'+room.code+'/buzz','POST',{},join.student);
+          const game=await request('/api/rooms/'+room.code,'GET',undefined,room.host);
+          if(game.buzzWinner?.name!=='Automated Test Student')throw Error('Team buzzer did not register');
+          console.log('PASS: health, room creation, phone check-in, quiz vote, reveal, next question and Jeopardy buzzer');
+          NODE
