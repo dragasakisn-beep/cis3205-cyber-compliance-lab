@@ -24,6 +24,10 @@ jobs:
           };
           for(let i=0;i<5;i++){try{const h=await request('/health');if(h.ok)break;throw Error('unhealthy')}catch(e){if(i===4)throw e;await new Promise(r=>setTimeout(r,5000))}}
           const room=await request('/api/rooms','POST',{});
+          const qrResponse=await fetch(root+'/api/rooms/'+room.code+'/qr',{signal:AbortSignal.timeout(20000)});
+          const qrMarkup=await qrResponse.text();
+          if(!qrResponse.ok || !qrResponse.headers.get('content-type')?.includes('image/svg+xml') || !qrMarkup.includes('<svg'))throw Error('Student join QR image is unavailable: '+qrResponse.status+' '+qrMarkup.slice(0,120));
+
           const join=await request('/api/rooms/'+room.code+'/join','POST',{name:'Automated Test Student',team:0});
           if(join.state.joined!==1)throw Error('Check-in count mismatch');
           await request('/api/rooms/'+room.code+'/control','POST',{command:'quiz-start',set:'A'},room.host);
