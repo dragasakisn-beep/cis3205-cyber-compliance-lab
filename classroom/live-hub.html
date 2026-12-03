@@ -8,12 +8,12 @@ let room=(params.get('host')||params.get('room')||'').toUpperCase();
 if(room==='1')room='';
 let role=params.has('host')?'host':'student';
 let credential=/^[A-F0-9]{8}$/.test(room)?sessionStorage.getItem('ccoc-live-'+role+'-'+room)||'':'';
-let state=null,chosen=null,reason='',busy=false,signature='';
+let state=null,chosen=null,reason='',busy=false,signature='',roomExpired=false;
 function notify(t,kind='error'){$('notice').className=t?kind:'hidden';$('notice').textContent=t||''}
 async function api(path='',payload){
  const h={};if(credential)h.Authorization='Bearer '+credential;if(payload!==undefined)h['Content-Type']='application/json';
  const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),12000);
- try{const r=await fetch(API+'/api/rooms'+path,{method:payload===undefined?'GET':'POST',headers:h,body:payload===undefined?undefined:JSON.stringify(payload),signal:controller.signal});const d=await r.json();if(!r.ok)throw new Error(d.error||'Service unavailable');return d}finally{clearTimeout(timer)}
+ try{const r=await fetch(API+'/api/rooms'+path,{method:payload===undefined?'GET':'POST',headers:h,body:payload===undefined?undefined:JSON.stringify(payload),signal:controller.signal});const d=await r.json();if(!r.ok){const error=new Error(d.error||'Service unavailable');error.status=r.status;throw error}return d}finally{clearTimeout(timer)}
 }
 function control(command,value){return '<button data-command="'+command+(value!==undefined?':'+value:'')+'">'+escapeText(command.replace(/-/g,' '))+(value!==undefined?' '+escapeText(value):'')+'</button>'}
 function rootScreen(){
@@ -83,14 +83,21 @@ function render(s){
  $('new-room')?.addEventListener('click',()=>{if(confirm('Create a fresh classroom room code? Students in the previous room must join again.'))newRoom()});
  $('copy')?.addEventListener('click',()=>{const url=new URL(location.href);url.searchParams.delete('host');url.searchParams.set('room',room);navigator.clipboard?.writeText(url.href).then(()=>notify('Link copied','success')).catch(()=>notify(url.href,'success'))});
 }
-async function act(path,value){if(busy)return;busy=true;try{const result=await api(path,value);chosen=null;render(result);signature=JSON.stringify(result);notify('')}catch(e){notify(e.message)}finally{busy=false}}
-async function refresh(){if(!room||!credential||busy)return;try{const s=await api('/'+room),sig=JSON.stringify(s);if(sig!==signature){const previous=state?.quiz?.index;const next=s.quiz?.index;if(previous!==next)chosen=null;signature=sig;render(s)}notify('')}catch(e){notify(e.message)}}
+function expiredRoomScreen(){
+ roomExpired=true;state=null;signature='';
+ $('content').innerHTML='<div class="card"><div class="eyebrow">ROOM NO LONGER ACTIVE</div><h1>Classroom session expired</h1><p>The server has restarted or the classroom has expired. Your previous code <strong>'+escapeText(room)+'</strong> cannot accept new responses.</p>'+(role==='host'?'<p><strong>Choose Create a fresh room.</strong> This will issue a new QR code and join link. Students must scan or join again.</p><button class="primary" id="recover-room">Create a fresh room</button>':'<p>Ask your instructor for the new room code.</p><a href="./live-hub.html">Join a different classroom</a>')+'</div>';
+ $('recover-room')?.addEventListener('click',async e=>{e.currentTarget.disabled=true;e.currentTarget.textContent='Creating a new code…';await newRoom()});
+ notify('');
+}
+function handleRequestError(e){if(e.status===404||e.status===403){expiredRoomScreen();return}notify(e.name==='AbortError'?'Connection timed out. The classroom service may be starting. Try again.':e.message)}
+async function act(path,value){if(busy)return;busy=true;try{const result=await api(path,value);chosen=null;render(result);signature=JSON.stringify(result);notify('')}catch(e){handleRequestError(e)}finally{busy=false}}
+async function refresh(){if(roomExpired||!room||!credential||busy)return;try{const s=await api('/'+room),sig=JSON.stringify(s);if(sig!==signature){const previous=state?.quiz?.index;const next=s.quiz?.index;if(previous!==next)chosen=null;signature=sig;render(s)}notify('')}catch(e){handleRequestError(e)}}
 function pendingHostRoom(){const url=new URL(location.href);url.searchParams.delete('host');url.searchParams.set('room',room);$('content').innerHTML='<div class="card"><div class="eyebrow">YOUR INSTRUCTOR ROOM IS CREATED</div><div class="code">'+escapeText(room)+'</div><p><a href="'+escapeText(url.href)+'" target="_blank" rel="noopener">'+escapeText(url.href)+'</a></p><div class="qr-panel" style="max-width:260px"><img alt="Scan to join CCOC classroom" width="230" height="230" src="'+API+'/api/rooms/'+escapeText(room)+'/qr"></div><p>Connecting the instructor dashboard. Students can already use the link or room code.</p></div>';}
 async function newRoom(){
  try{
   const r=await api('',{});
   if(!/^[0-9A-F]{8}$/.test(r.code)||!r.host)throw Error('Unable to create a new room.');
-  room=r.code;role='host';credential=r.host;state=null;signature='';chosen=null;reason='';
+  room=r.code;role='host';credential=r.host;state=null;signature='';chosen=null;reason='';roomExpired=false;
   sessionStorage.setItem('ccoc-live-host-'+room,credential);
   const url=new URL(location.href);url.searchParams.set('host',room);url.searchParams.delete('room');history.replaceState(null,'',url);
   await refresh();
