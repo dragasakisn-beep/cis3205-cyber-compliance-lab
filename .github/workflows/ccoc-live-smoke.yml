@@ -42,6 +42,10 @@ jobs:
           await request('/api/rooms/'+room.code+'/control','POST',{command:'quiz-next'},room.host);
           const next=await request('/api/rooms/'+room.code,'GET',undefined,join.student);
           if(next.quiz.index!==1)throw Error('Instructor advance did not synchronize');
+          await request('/api/rooms/'+room.code+'/control','POST',{command:'quiz-next'},room.host);
+          const skipped=await request('/api/rooms/'+room.code,'GET',undefined,join.student);
+          if(skipped.quiz.index!==2||skipped.quiz.phase!=='open')throw Error('Instructor could not advance past unanswered question');
+
           await request('/api/rooms/'+room.code+'/control','POST',{command:'jeopardy'},room.host);
           await request('/api/rooms/'+room.code+'/control','POST',{command:'question',question:'0-0'},room.host);
           await request('/api/rooms/'+room.code+'/buzz','POST',{},join.student);
