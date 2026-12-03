@@ -1,0 +1,77 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>CCOC Live Classroom</title><style>:root{font:15px/1.5 Inter,system-ui,sans-serif;color:#18334e;background:#f0f3f7}*{box-sizing:border-box}body{margin:0}header{background:#0d2a44;color:#fff;border-bottom:3px solid #c19f60;padding:17px 4vw;display:flex;align-items:center;justify-content:space-between}header small{display:block;color:#d6bc81;font-size:11px;letter-spacing:1.2px}a{color:inherit}main{max-width:1120px;margin:30px auto;padding:0 20px 60px}.card{background:white;border:1px solid #d6e0e8;border-radius:12px;padding:24px;margin:16px 0;box-shadow:0 4px 18px #122b3d0b}h1{font-size:clamp(29px,4vw,42px);margin:7px 0}h2{margin:6px 0 14px;font-size:24px}h3{margin:8px 0}p{line-height:1.6;color:#526a7e}.eyebrow{color:#97763f;font-size:11px;font-weight:800;letter-spacing:1.5px}.row{display:flex;gap:12px;align-items:center;flex-wrap:wrap}.between{justify-content:space-between}button,input,select,textarea{font:inherit}button{border:1px solid #adbfce;border-radius:8px;background:#fff;color:#173f63;font-weight:700;padding:11px 15px;cursor:pointer}button.primary{background:#18466f;border-color:#18466f;color:#fff}button:disabled{opacity:.5;cursor:not-allowed}input,select,textarea{display:block;width:100%;padding:11px;border:1px solid #b3c4d2;border-radius:8px;background:white;color:#18334e}label{display:block;margin:14px 0;font-weight:650}.sub{font-size:12px;color:#61798b;font-weight:400}.code{font-size:38px;letter-spacing:6px;font-weight:800;color:#123f66}.pill{font-size:12px;padding:5px 10px;background:#e8eff5;border-radius:20px}.warning{padding:14px;border-left:4px solid #c19f60;background:#fff8e9}.error{padding:14px;border-left:4px solid #b94942;background:#fff1ed}.success{padding:12px;border-left:4px solid #2d815d;background:#e5f4e9}.hidden{display:none!important}.option{display:flex;gap:12px;text-align:left;align-items:center;width:100%;padding:14px;margin:9px 0;border:1px solid #cad8e2;background:#fff;border-radius:8px}.option.active{background:#e5f0f8;border-color:#3677ab}.option.correct{background:#e6f5ed;border-color:#2c8d6d}.letter{display:grid;place-items:center;width:31px;height:31px;background:#e8edf3;border-radius:7px;flex:none}.bar{background:#e4eaf0;border-radius:8px;height:9px;overflow:hidden}.bar>span{background:#c09c5a;height:100%;display:block}.result{margin:15px 0;padding-bottom:10px;border-bottom:1px solid #e2e8ed}.columns{display:grid;grid-template-columns:2fr 1fr;gap:15px}.leader{display:flex;justify-content:space-between;border-bottom:1px solid #e4ebef;padding:8px}.actions{display:flex;flex-wrap:wrap;gap:8px}.meta{color:#60748a;font-size:12px}@media(max-width:800px){.columns{grid-template-columns:1fr}.card{padding:17px}.code{font-size:30px}}</style></head><body><header><div><strong>CCOC · Live Classroom</strong><small>KEISER UNIVERSITY · CIS3205</small></div><a href="../">← Simulation Studio</a></header><main><div id="notice" class="hidden" role="status"></div><section id="content"></section><p class="meta">This instructor-controlled classroom service requires an active session backend. Student check-in is temporary and does not constitute verified university authentication.</p></main><script>
+'use strict';
+const API='https://ccoc-classroom-live.onrender.com';
+const $=id=>document.getElementById(id);
+const escapeText=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const params=new URLSearchParams(location.search);
+let room=(params.get('host')||params.get('room')||'').toUpperCase();
+let role=params.has('host')?'host':'student';
+let credential=/^[A-F0-9]{8}$/.test(room)?sessionStorage.getItem('ccoc-live-'+role+'-'+room)||'':'';
+let state=null,chosen=null,reason='',busy=false,signature='';
+function notify(t,kind='error'){$('notice').className=t?kind:'hidden';$('notice').textContent=t||''}
+async function api(path='',payload){
+ const h={};if(credential)h.Authorization='Bearer '+credential;if(payload!==undefined)h['Content-Type']='application/json';
+ const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),12000);
+ try{const r=await fetch(API+'/api/rooms'+path,{method:payload===undefined?'GET':'POST',headers:h,body:payload===undefined?undefined:JSON.stringify(payload),signal:controller.signal});const d=await r.json();if(!r.ok)throw new Error(d.error||'Service unavailable');return d}finally{clearTimeout(timer)}
+}
+function control(command,value){return '<button data-command="'+command+(value!==undefined?':'+value:'')+'">'+escapeText(command.replace(/-/g,' '))+(value!==undefined?' '+escapeText(value):'')+'</button>'}
+function rootScreen(){
+ if(role==='host')return '<div class="eyebrow">INSTRUCTOR CONSOLE</div><h1>CCOC Live Classroom</h1><p>Create a room and project its join code. Students participate from phones or computers.</p><div class="card"><button class="primary" id="create">Create instructor room</button></div>';
+ return '<div class="eyebrow">STUDENT CHECK-IN</div><h1>Join a Live Session</h1><p>Enter your instructor’s classroom code and a display name.</p><form id="join" class="card"><label>Eight-character classroom code<input name="room" required minlength="8" maxlength="8" pattern="[A-Fa-f0-9]{8}" value="'+escapeText(room)+'" placeholder="AB12CD34"></label><label>Name or class identifier<input name="name" required minlength="2" maxlength="55" placeholder="Student name"></label><label>Jeopardy team (optional)<select name="team"><option value="">Not assigned</option><option value="0">Team 1</option><option value="1">Team 2</option><option value="2">Team 3</option><option value="3">Team 4</option></select></label><button class="primary">Join session</button></form>';
+}
+function quiz(s){
+ const q=s.quiz||{};let html='<div class="card"><div class="eyebrow">SYNCHRONIZED CLASS QUIZ</div>';
+ if(role==='host')html+='<div class="row"><button data-command="quiz-start:A">Start Set A</button><button data-command="quiz-start:B">Start Set B</button><button data-command="quiz-start:C">Start Set C</button></div>';
+ if(!q.question)return html+'<h2>Quiz lobby</h2><p>Instructor selects a question set. Each contains 20 questions.</p></div>';
+ html+='<p class="pill">Set '+escapeText(q.set)+' · Question '+(q.index+1)+' of 20 · '+escapeText(q.phase)+'</p><h2>'+escapeText(q.question)+'</h2>';
+ if(role==='student'&&q.phase==='open'&&q.mine===null){
+ html+=q.options.map((a,i)=>'<button class="option '+(chosen===i?'active':'')+'" data-choice="'+i+'"><span class="letter">'+String.fromCharCode(65+i)+'</span>'+escapeText(a)+'</button>').join('')+'<button id="submit" class="primary" '+(chosen===null?'disabled':'')+'>Submit selection</button>';
+ }else{
+ html+=q.options.map((a,i)=>'<div class="option '+(q.correct===i?'correct':'')+'"><span class="letter">'+String.fromCharCode(65+i)+'</span>'+escapeText(a)+'</div>').join('');
+ if(role==='student')html+='<p class="success">'+(q.mine===null?'Awaiting results.':'Your selection is recorded: '+String.fromCharCode(65+q.mine))+'</p>';
+ }
+ if(role==='host')html+='<p><b>'+q.submitted+' of '+s.joined+'</b> students submitted an answer.</p><div class="actions">'+(q.phase==='open'?control('quiz-lock')+control('quiz-reveal'):'')+(q.phase==='locked'?control('quiz-reveal'):'')+(q.phase==='revealed'?(q.index===19?control('quiz-finish'):control('quiz-next')):'')+'</div>';
+ if(q.tally){html+='<h3>Answer distribution</h3>';q.options.forEach((a,i)=>{const n=q.tally[i],percent=Math.round(100*n/Math.max(1,q.submitted));html+='<div class="result"><div class="row between"><span>'+String.fromCharCode(65+i)+'. '+escapeText(a)+(q.correct===i?' ✓ Correct':'')+'</span><b>'+n+' ('+percent+'%)</b></div><div class="bar"><span style="width:'+percent+'%"></span></div></div>'})}
+ if(q.leaderboard)html+='<h3>Leaderboard</h3>'+q.leaderboard.slice(0,10).map((p,i)=>'<div class="leader">'+(i+1)+'. '+escapeText(p.name)+' <b>'+p.score+' pts</b></div>').join('');
+ return html+'</div>';
+}
+function scenario(s){
+ const r=s.roundData;let h='<div class="card"><div class="eyebrow">LIVE THREE-ROUND SCENARIO</div><h2>Round '+(s.round+1)+' — '+escapeText(r.title)+'</h2><p>'+escapeText(r.scene)+'</p><div class="warning"><b>Evidence:</b> '+escapeText(r.evidence)+'</div><h3>'+escapeText(r.question)+'</h3>';
+ if(role==='host'){h+='<p>'+s.voted+' of '+s.joined+' decisions received</p><div class="actions">'+(s.phase==='lobby'||s.phase==='briefing'?control('open'):'')+(s.phase==='open'?control('lock')+control('reveal'):'')+(s.phase==='locked'?control('reveal'):'')+(s.phase==='revealed'&&s.round<2?control('next'):'')+'</div>'}
+ else if(s.canVote){h+=r.choices.map((x,i)=>'<button class="option '+(chosen===i?'active':'')+'" data-choice="'+i+'">'+escapeText(x)+'</button>').join('')+'<label>Legal justification<textarea id="rationale" rows="3" maxlength="900">'+escapeText(reason)+'</textarea></label><button id="submit" class="primary" '+(chosen===null?'disabled':'')+'>Submit decision</button>'}
+ else h+='<p>Your decision: '+(s.mine?.choice===null?'Waiting for instructor':String.fromCharCode(65+s.mine.choice))+'</p>';
+ if(s.tally)h+='<p>Response counts: '+s.tally.join(' / ')+'</p>';
+ return h+'</div>';
+}
+function jeopardy(s){
+ let h='<div class="card"><div class="eyebrow">LIVE JEOPARDY</div><h2>Team challenge</h2><div class="row">'+s.teams.map((t,i)=>'<span class="pill">'+escapeText(t)+': '+s.score[i]+'</span>').join('')+'</div>';
+ if(role==='host'){if(s.question){h+='<h3>'+escapeText(s.clue||'')+'</h3><p>'+escapeText(s.buzzWinner?.name||'Awaiting buzzer')+'</p>'+control('buzz-reset')+control('answer');if(s.answer)h+='<p><strong>Answer:</strong> '+escapeText(s.answer)+'</p><select id="scoreTeam">'+s.teams.map((t,i)=>'<option value="'+i+'">'+escapeText(t)+'</option>').join('')+'</select>'+control('score:1')+control('score:-1')+control('score:0')}else{h+='<p>Select a category and question:</p>';s.categories.forEach((c,i)=>{h+='<details><summary>'+escapeText(c.name)+'</summary><div class="row">'+c.values.map((v,j)=>'<button data-clue="'+i+'-'+j+'" '+(s.used.includes(i+'-'+j)?'disabled':'')+'>'+v+'</button>').join('')+'</div></details>'})}}
+ else h+='<h3>'+escapeText(s.clue||'Waiting for instructor to select a question')+'</h3>'+(s.buzzOpen?'<button class="primary" id="buzz">BUZZ IN</button>':'<p>'+escapeText(s.buzzWinner?.name||'Buzzer not yet open')+'</p>');
+ return h+'</div>';
+}
+function render(s){
+ state=s;let h='';
+ if(role==='host'){
+ const url=new URL(location.href);url.searchParams.delete('host');url.searchParams.set('room',room);
+ h='<div class="card"><div class="eyebrow">PROJECT THIS JOIN CODE</div><div class="code">'+escapeText(room)+'</div><p class="meta">'+escapeText(url.href)+'</p><button id="copy">Copy join link</button> <span class="pill">'+s.joined+' students checked in</span></div><div class="card"><h3>Choose activity</h3><div class="actions">'+control('scenario')+control('jeopardy')+control('quiz-start:A')+'</div></div>';
+ }else h='<div class="card"><div class="eyebrow">CHECKED IN</div><h2>'+escapeText(s.mine?.name||'Participant')+'</h2><span class="pill">'+escapeText(room)+'</span> <span class="pill">'+s.joined+' joined</span></div>';
+ h+=s.mode==='quiz'?quiz(s):s.mode==='jeopardy'?jeopardy(s):scenario(s);
+ if(role==='host')h+='<div class="card"><h3>Student roster</h3><p>'+escapeText((s.participants||[]).map(x=>x.name).join(' · ')||'Awaiting check-ins')+'</p></div>';
+ $('content').innerHTML=h;
+ document.querySelectorAll('[data-choice]').forEach(x=>x.onclick=()=>{chosen=Number(x.dataset.choice);document.querySelectorAll('[data-choice]').forEach(b=>b.classList.toggle('active',b===x));if($('submit'))$('submit').disabled=false});
+ $('rationale')?.addEventListener('input',e=>{reason=e.target.value});
+ $('submit')?.addEventListener('click',async()=>{if(chosen===null)return;const v=s.mode==='quiz'?{set:s.quiz.set,index:s.quiz.index,choice:chosen}:{round:s.round,choice:chosen,rationale:reason};await act('/'+room+'/'+(s.mode==='quiz'?'quiz-vote':'vote'),v);chosen=null;reason=''});
+ document.querySelectorAll('[data-command]').forEach(x=>x.onclick=()=>{const [command,arg]=x.dataset.command.split(':');const v={command};if(command==='quiz-start')v.set=arg;if(command==='score'){v.multiplier=Number(arg);v.team=Number($('scoreTeam')?.value||0)}act('/'+room+'/control',v)});
+ document.querySelectorAll('[data-clue]').forEach(x=>x.onclick=()=>act('/'+room+'/control',{command:'question',question:x.dataset.clue}));
+ $('buzz')?.addEventListener('click',()=>act('/'+room+'/buzz',{}));
+ $('copy')?.addEventListener('click',()=>{const url=new URL(location.href);url.searchParams.delete('host');url.searchParams.set('room',room);navigator.clipboard?.writeText(url.href).then(()=>notify('Link copied','success')).catch(()=>notify(url.href,'success'))});
+}
+async function act(path,value){if(busy)return;busy=true;try{const result=await api(path,value);chosen=null;render(result);signature=JSON.stringify(result);notify('')}catch(e){notify(e.message)}finally{busy=false}}
+async function refresh(){if(!room||!credential||busy)return;try{const s=await api('/'+room),sig=JSON.stringify(s);if(sig!==signature){const previous=state?.quiz?.index;const next=s.quiz?.index;if(previous!==next)chosen=null;signature=sig;render(s)}notify('')}catch(e){notify(e.message)}}
+function begin(){if(credential&&room){refresh();setInterval(refresh,1400);return}
+ $('content').innerHTML=rootScreen();
+ $('create')?.addEventListener('click',async()=>{try{const r=await api('',{});room=r.code;role='host';credential=r.host;sessionStorage.setItem('ccoc-live-host-'+room,credential);const u=new URL(location.href);u.searchParams.set('host',room);history.replaceState(null,'',u);begin()}catch(e){notify(e.message)}});
+ $('join')?.addEventListener('submit',async e=>{e.preventDefault();const f=new FormData(e.target);room=String(f.get('room')).toUpperCase();const team=f.get('team');try{const r=await api('/'+room+'/join',{name:String(f.get('name')),team:team===''?null:Number(team)});role='student';credential=r.student;sessionStorage.setItem('ccoc-live-student-'+room,credential);const u=new URL(location.href);u.searchParams.delete('host');u.searchParams.set('room',room);history.replaceState(null,'',u);begin()}catch(err){notify(err.message)}});
+}
+begin();
+</script></body></html>
