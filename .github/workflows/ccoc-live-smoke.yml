@@ -33,12 +33,19 @@ jobs:
           await request('/api/rooms/'+room.code+'/control','POST',{command:'quiz-start',set:'A'},room.host);
           const open=await request('/api/rooms/'+room.code,'GET',undefined,join.student);
           if(open.mode!=='quiz'||open.quiz?.options?.length!==4)throw Error('Quiz did not open');
+          const projected=await request('/api/rooms/'+room.code);
+          const hostBefore=await request('/api/rooms/'+room.code,'GET',undefined,room.host);
+          if(projected.quiz.correct!==null||projected.quiz.tally!==null||hostBefore.quiz.correct!==null)throw Error('Correct answer exposed before instructor reveal');
+
           await request('/api/rooms/'+room.code+'/quiz-vote','POST',{set:'A',index:0,choice:0},join.student);
           const voted=await request('/api/rooms/'+room.code,'GET',undefined,room.host);
           if(voted.quiz.submitted!==1)throw Error('Vote was not recorded');
           await request('/api/rooms/'+room.code+'/control','POST',{command:'quiz-reveal'},room.host);
           const result=await request('/api/rooms/'+room.code,'GET',undefined,join.student);
           if(!Array.isArray(result.quiz.tally)||result.quiz.tally.reduce((a,b)=>a+b,0)!==1||result.quiz.correct===null)throw Error('Reveal did not synchronize');
+          const projectedResult=await request('/api/rooms/'+room.code);
+          if(projectedResult.quiz.correct===null||!Array.isArray(projectedResult.quiz.tally))throw Error('Projected results not available after reveal');
+
           await request('/api/rooms/'+room.code+'/control','POST',{command:'quiz-next'},room.host);
           const next=await request('/api/rooms/'+room.code,'GET',undefined,join.student);
           if(next.quiz.index!==1)throw Error('Instructor advance did not synchronize');
